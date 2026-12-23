@@ -67,3 +67,51 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             load_config({"PIN": spec}, {})
         self.assertEqual(str(caught.exception), "PIN: expected int")
+
+    def test_inclusive_bounds_and_parsed_defaults(self):
+        schema = dict(PORT=Field(int, min_value=0, max_value=80),
+                      RATE=Field(float, required=False, default="0.5", min_value=0.5))
+        for port in ("0", "80"):
+            self.assertEqual(load_config(schema, dict(PORT=port)),
+                             dict(PORT=int(port), RATE=0.5))
+
+    def test_constraints_join_other_errors_without_exposing_values(self):
+        schema = dict(PORT=Field(int, min_value=1),
+                      RATE=Field(float, required=False, default="2.5", max_value=2),
+                      PIN=Field(secret=True, choices=["private"]), HOST=Field(),
+                      SIZE=Field(int, max_value=10))
+        with self.assertRaises(ValueError) as caught:
+            load_config(schema, dict(PORT="0", PIN="wrong", SIZE="invalid"))
+        self.assertEqual(str(caught.exception),
+                         "PORT: below minimum; RATE: above maximum; "
+                         "PIN: not an allowed choice; HOST: missing required variable; "
+                         "SIZE: expected int")
+        self.assertNotIn("private", repr(schema))
+
+    def test_choices_are_exact_and_independent_of_input_list(self):
+        options = ["dev", "prod"]
+        schema = dict(MODE=Field(choices=options), NOTE=Field(required=False, choices=[""]))
+        options.clear()
+        self.assertEqual(load_config(schema, dict(MODE="dev")), dict(MODE="dev"))
+        for value in ("Dev", "dev ", ""):
+            with self.assertRaisesRegex(ValueError, "MODE"):
+                load_config(schema, dict(MODE=value))
+
+    def test_nonfinite_values_on_bounded_fields(self):
+        for value in ("nan", "inf", "-inf"):
+            with self.assertRaisesRegex(ValueError, "finite"):
+                load_config(dict(X=Field(float, min_value=0)), dict(X=value))
+        self.assertEqual(load_config(dict(X=Field(float)), dict(X="inf"))["X"], float("inf"))
+
+    def test_invalid_constraints(self):
+        for kind, options in [(bool, dict(min_value=1)), (int, dict(max_value=True)),
+                              (int, dict(choices=["1"])), (str, dict(choices="prod")),
+                              (str, dict(choices=["dev", 1]))]:
+            with self.subTest(options=options), self.assertRaises(TypeError):
+                Field(kind, **options)
+        with self.assertRaises(ValueError):
+            Field(int, min_value=2, max_value=1)
+        with self.assertRaises(ValueError):
+            Field(float, min_value=float("nan"))
+        with self.assertRaises(ValueError):
+            Field(choices=[])

@@ -29,6 +29,27 @@ parsed like environment values. An empty string counts as present.
 - `bool` accepts yes/no, true/false, on/off and 1/0, ignoring case and outer spaces.
 - `list` splits on commas, trims items and drops empty entries.
 
+## Field constraints
+
+```python
+schema = {
+    "PORT": Field(int, min_value=1, max_value=65535),
+    "RATE": Field(float, min_value=0),
+    "MODE": Field(choices=("dev", "prod")),
+}
+```
+
+Numeric bounds are inclusive. Either bound can be omitted. Bounded fields
+require finite numbers. String choices must be a nonempty collection of
+strings and match exactly, including case and whitespace.
+
+Invalid constraints raise `TypeError` or `ValueError` when constructing a
+field. During loading, constraints apply after conversion, including for
+defaults. Violations appear alongside missing and invalid variables without
+printing values, limits or allowed choices.
+
+## Logging
+
 Log the result of `redact(config, schema)` only. It returns a shallow copy,
 masking undeclared keys, explicit secrets and names containing token, secret,
 password, passwd, API key or private key (case insensitive, optional underscore
